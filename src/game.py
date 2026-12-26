@@ -14,6 +14,12 @@ class Tile:
     owner: int = -1
     troops: int = 0
 
+    def recruiting(self):
+        return self.land in ("fort", "town") and self.troops < 12
+
+    def defense(self):
+        return self.troops + int(self.land == "hill" and self.troops > 0)
+
 
 def neighbors(p):
     x, y = p
@@ -92,7 +98,7 @@ class Game:
 
     def attack(self, q, i, force):
         t = self.board[q]
-        defense = t.troops + int(t.land == "hill" and t.troops > 0)
+        defense = t.defense()
         if force <= defense:
             t.troops = max(1, defense - force)
             return
@@ -109,41 +115,51 @@ class Game:
     def begin(self, i):
         self.actions = 5
         for t in self.board.values():
-            if t.owner == i and t.troops < 12:
+            if t.owner == i and t.recruiting():
                 t.troops += {"fort": 5, "town": 3}.get(t.land, 0)
 
-    def priority(self, p, q, i):
-        t = self.board[q]
-        enemy = t.owner != i
-        prize = {"fort": 70, "town": 20}.get(t.land, 0)
-        gain = (prize + 2) * enemy
-        return gain + self.board[p].troops * 2 - self.distance(q, i) * 3
+    def distances(self, origins):
+        # Breitensuche berücksichtigt die tatsächlichen Landwege auf dem Hexraster.
+        queue = list(origins)
+        steps = dict.fromkeys(queue, 0)
+        for point in queue:
+            for dest in self.routes(point):
+                if dest not in steps:
+                    steps[dest] = steps[point] + 1
+                    queue.append(dest)
+        return steps
 
-    def distance(self, q, i):
-        return min(
-            abs(q[0] - x) + abs(q[1] - y)
-            for j, (x, y) in enumerate(FORTS)
-            if j != i and self.alive(j)
-        )
+    def connected(self):
+        return set(FORTS + TOWNS).issubset(self.distances([FORTS[0]]))
+
+    def approach(self, i):
+        goals = [f for j, f in enumerate(FORTS) if j != i and self.alive(j)]
+        return self.distances(goals)
 
     def options(self, i, visited):
-        for p in self.board:
-            if self.board[p].troops < 12:
-                continue
-            for q in self.targets(p, i):
-                if self.candidate(p, q, i, visited):
-                    yield self.priority(p, q, i), p, q
+        steps = self.approach(i)
+        for p, t in self.board.items():
+            if t.owner == i and p in steps:
+                yield from self.advance(p, i, visited, steps)
 
-    def candidate(self, p, q, i, visited):
-        return q not in visited and self.viable(p, q, i)
+    def advance(self, p, i, visited, steps):
+        if self.board[p].recruiting():
+            return
+        for q in self.targets(p, i):
+            if q not in visited and steps[q] < steps[p]:
+                score = self.priority(p, q, i, steps[q])
+                if score > 0:
+                    yield score, p, q
 
-    def viable(self, p, q, i):
+    def priority(self, p, q, i, distance):
         t = self.board[q]
-        return (
-            t.owner == i
-            or self.board[p].troops > t.troops + 1
-            or (t.land == "fort" and self.board[p].troops > 6)
-        )
+        force = self.board[p].troops - 1
+        score = 30 + force * 2 - distance
+        if t.owner == i:
+            return score + min(t.troops, 8)
+        if force <= t.defense():
+            return 0
+        return score + {"fort": 70, "town": 20}.get(t.land, 0) - min(t.troops, 10)
 
     def computer(self, i):
         self.begin(i)

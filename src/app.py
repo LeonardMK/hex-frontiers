@@ -107,7 +107,11 @@ class App:
         c.delete("all")
         c.create_rectangle(8, 8, 824, 539, fill=PAPER, outline="#ba9c56", width=3)
         g = self.game
-        lit = g.targets(self.selected, 0) + [self.selected]
+        lit = (
+            g.targets(self.selected, 0) + [self.selected]
+            if g.actions and not g.result()
+            else []
+        )
         for p, t in g.board.items():
             self.tile(p, t, p in lit)
         self.label(26, 565, g.result() or msg, 18, PAPER, "w")
@@ -172,6 +176,13 @@ class App:
         if self.edit:
             self.change(p)
             return
+        if g.result() or not g.actions:
+            self.draw("No orders left. End your turn.")
+            return
+        self.order(p)
+
+    def order(self, p):
+        g = self.game
         if g.move(self.selected, p):
             self.selected = None
             self.draw(
@@ -190,6 +201,10 @@ class App:
         cycle = {"field": "wood", "wood": "hill", "hill": "sea", "sea": "field"}
         if t.owner == -1 and t.land in cycle:
             t.land = cycle[t.land]
+            if t.land == "sea" and not self.game.connected():
+                t.land = "field"
+                self.draw("Sea skipped to keep towns and forts connected.")
+                return
         self.draw("Editing • Click empty tiles to cycle terrain. Keep routes open.")
 
     def button(self, x, y):

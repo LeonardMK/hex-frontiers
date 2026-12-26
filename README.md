@@ -33,7 +33,7 @@ Eliminate all rivals to win.
 New map rerolls terrain. Water target cycles the sea probability for random
 tiles and starts a fresh map. Roads through the map are kept open at generation.
 Before the first order, Edit terrain cycles empty tiles through field, wood,
-hill and sea. Keep routes open manually. The editor allows isolated forts.
+hill and sea. The editor skips water where it would disconnect a fort or town.
 
 Save overwrites one local slot. Load replaces current progress. There is no
 autosave. On macOS the file is
