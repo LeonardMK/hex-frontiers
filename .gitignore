@@ -4,3 +4,8 @@ __pycache__/
 .ruff_cache/
 Icon?
 .DS_Store
+
+build/
+dist/
+*.spec
+*.sqlite3
