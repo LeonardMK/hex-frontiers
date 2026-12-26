@@ -32,15 +32,18 @@ fullscreen and **Escape** to leave it.
   Occupied hexes and settlements block passage. Troops never split on the march.
 - A port allows embarkation. Spend at least one turn afloat before landing.
   You can sail two hexes or sail one and land. Landing ends the order.
-- Attack or merge only from adjacent hexes. Strength is white, morale is coral.
+- Click an enemy up to two hexes away to march and attack in one order.
+  The intermediate tile must be passable and empty. Merge only with adjacent allies. Strength is white, morale is coral.
   Add the two to get combat power. Defenders win ties. A victorious army retains
   the difference in power, with a minimum of one and a maximum of 99.
   Merging rounds the troop-weighted morale average and applies the faction
   floor, capped at the resulting troop count. Excess troops over 99 stay at the
   source and may still move. The merged army is spent. A full army cannot accept another army.
 - Empty rural neighbours are annexed with a peaceful land move. Enter a town,
-  port or fort directly to capture it. Taking a rival home fort transfers that
-  faction's remaining forces and territory to the conqueror.
+  port or fort directly to capture it. Taking a rival home fort disbands the
+  defeated armies and transfers their territory. Each province of the defeated
+  empire regains only its original capital with 99 troops and 99 morale.
+  Defeat the restored kingdoms as well to win.
 - At turn end, forts recruit ten soldiers and towns five. Each rural tile adds
   one soldier and each port five to a pool shared by production sites. Idle
   armies lose morale subject to the faction floor. Captures raise morale.

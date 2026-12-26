@@ -636,11 +636,24 @@ class App:
         t = self.game.board[q]
         if old == t.owner and not battle:
             return
-        article = report(q, t, t.owner, battle, old)
+        self.record_article(q, t, battle, old)
+
+    def record_article(self, q, t, battle, old):
+        article = self.liberation() or report(q, t, t.owner, battle, old)
         if article:
             self.game.news = article
         if old != t.owner and t.land == "fort":
             self.pending = article
+
+    def liberation(self):
+        if not self.game.freed:
+            return None
+        places = " and ".join(PLACES[FORTS[j]] for j in self.game.freed)
+        return (
+            5,
+            "Independence!",
+            f"Free again: {places}. Each capital raises 99 troops. The flags were still in the attic.",
+        )
 
     def special_edition(self):
         if self.game.result():

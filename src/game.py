@@ -68,6 +68,8 @@ def shore_points(p):
 class Game:
     def __init__(self, seed=1784, water=0.15):
         self.news = None
+        self.overlords = {}
+        self.freed = ()
         self.speech_used = False
         self.ally = -1
         self.until = 0
@@ -155,7 +157,7 @@ class Game:
         direct = self.adjacent(p) if t.land in ("sea", "port") else self.routes(p)
         legal = {q for q in direct if self.accepts(q, t.owner)}
         for mid in direct:
-            legal.update(self.second_step(mid, t.land))
+            legal.update(self.second_step(mid, t))
         legal.discard(p)
         return legal
 
@@ -165,17 +167,20 @@ class Game:
 
     def second_step(self, mid, origin):
         via = self.board[mid]
-        if not via.can_cross(origin):
+        if not via.can_cross(origin.land):
             return []
-        return [
-            q for q in self.adjacent(mid) if self.free_endpoint(q, via.land, origin)
-        ]
+        return [q for q in self.adjacent(mid) if self.endpoint(q, via.land, origin)]
 
-    def free_endpoint(self, q, via, origin):
+    def endpoint(self, q, via, origin):
         tile = self.board[q]
-        if tile.troops or (origin == "hill" and tile.land == "hill"):
+        if tile.troops and tile.owner == origin.owner:
             return False
-        return origin == "sea" or (via == "sea") == (tile.land == "sea")
+        return self.terrain_allows(origin.land, via, tile.land)
+
+    def terrain_allows(self, origin, via, destination):
+        if origin == "hill" and destination == "hill":
+            return False
+        return origin == "sea" or (via == "sea") == (destination == "sea")
 
     def routes(self, p):
         return [
@@ -229,6 +234,7 @@ class Game:
     def move(self, p, q, i=0):
         if not self.actions or self.result() or q not in self.targets(p, i):
             return False
+        self.freed = ()
         a, b = self.board[p], self.board[q]
         self.actions -= 1
         if b.owner == i and b.troops:
@@ -294,10 +300,23 @@ class Game:
         old = t.owner
         t.owner, t.moved = i, True
         if old >= 0 and q == FORTS[old]:
-            for tile in self.board.values():
-                if tile.owner == old:
-                    tile.owner = i
-                    tile.moved = True
+            self.conquer(old, i)
+
+    def provinces(self, empire):
+        return tuple(j for j, ruler in self.overlords.items() if ruler == empire)
+
+    def conquer(self, old, i):
+        # Die Zuordnung bleibt auch bei einem späteren Besitzerwechsel der Festung bestehen.
+        self.freed = self.provinces(old)
+        for j in self.freed:
+            self.board[FORTS[j]] = Tile("fort", j, 99, 99)
+            del self.overlords[j]
+        self.overlords[old] = i
+        for tile in self.board.values():
+            if tile.owner == old:
+                tile.owner = -1 if tile.land == "sea" else i
+                tile.troops = tile.morale = 0
+                tile.moved = False
 
     def begin(self, i):
         self.actions = 5
@@ -377,8 +396,14 @@ class Game:
         if t.owner == i:
             return score + min(t.troops, 8)
         if force <= t.defense():
-            return 0
+            return self.siege(t, force)
         return score + {"fort": 70, "town": 20}.get(t.land, 0) - min(t.troops, 10)
+
+    def siege(self, t, force):
+        # Eine befreite Hauptstadt mit 99/99 kann nur in mehreren Angriffen fallen.
+        if t.land == "fort" and force > t.morale + 10:
+            return force
+        return 0
 
     def computer(self, i):
         self.begin(i)
@@ -435,6 +460,11 @@ class Game:
                     *(self.news or (None, None, None)),
                 ),
             )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS provinces(country PRIMARY KEY, empire)"
+            )
+            db.execute("DELETE FROM provinces")
+            db.executemany("INSERT INTO provinces VALUES(?,?)", self.overlords.items())
             db.execute("DELETE FROM campaign")
             db.execute("DELETE FROM tiles")
             db.execute(
@@ -455,6 +485,7 @@ class Game:
             game.board = {
                 (x, y): Tile(*data) for x, y, *data in db.execute("SELECT * FROM tiles")
             }
+            game.restore_provinces(db)
             if db.execute("PRAGMA table_info(council)").fetchall():
                 game.speech_used, game.ally, game.until, plate, head, story = (
                     db.execute("SELECT * FROM council").fetchone()
@@ -462,3 +493,12 @@ class Game:
                 if plate is not None:
                     game.news = (plate, head, story)
             return game
+
+    def restore_provinces(self, db):
+        if db.execute("PRAGMA table_info(provinces)").fetchall():
+            self.overlords = dict(db.execute("SELECT country,empire FROM provinces"))
+            return
+        for j, p in enumerate(FORTS):
+            owner = self.board[p].owner
+            if owner >= 0 and owner != j:
+                self.overlords[j] = owner

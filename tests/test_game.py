@@ -58,13 +58,16 @@ def test_window(tmp_path, monkeypatch):
         root.destroy()
 
 
-@pytest.mark.parametrize("water,outcome", [(0.35, "Victory"), (0.15, "Defeat")])
-def test_play_through_window(tmp_path, water, outcome):
+@pytest.mark.parametrize(
+    "seed,water,outcome",
+    [(1784, 0.35, "Victory"), (1784, 0.15, "Victory"), (0, 0.15, "Defeat")],
+)
+def test_play_through_window(tmp_path, seed, water, outcome):
     root = tk.Tk()
     root.withdraw()
     try:
         app = App(root, tmp_path / "replay.sqlite3")
-        app.game = Game(1784, water)
+        app.game = Game(seed, water)
         app.draw("Ready")
         for _ in range(60):
             if app.edition:
@@ -298,7 +301,7 @@ def test_threat_and_treaty():
     g = Game()
     assert not g.threatens_home()
     g.board[3, 1] = Tile("field", 1, 40, 15, True)
-    assert not g.threatens_home()
+    assert g.threatens_home()
     g.board[1, 1].troops = 0
     assert g.threatens_home()
     g.board[2, 1].land = "hill"
@@ -378,3 +381,61 @@ def test_terrain_remains_distinct():
         }
         assert len(colors) == 3
         assert ground((5, 5), Tile("sea", owner)) == ground((5, 5), Tile("sea"))
+
+
+def test_march_attack_one_order():
+    g = Game(0, 0)
+    a, mid, b = (1, 1), (2, 1), (3, 1)
+    g.board[b] = Tile("field", 1, 9, 3)
+    assert b in g.targets(a, 0)
+    assert g.move(a, b)
+    assert g.actions == 4
+    assert g.board[b].owner == 0 and g.board[b].troops == 9
+    assert not g.targets(b, 0)
+    assert not g.board[mid].troops and not g.board[a].troops
+
+
+def test_second_hex_restrictions():
+    g = Game(0, 0)
+    a, mid, b = (1, 1), (2, 1), (3, 1)
+    g.board[b] = Tile("field", 0, 5)
+    assert b not in g.targets(a, 0)
+    g.board[b].owner = 1
+    for block in (Tile("field", 0, 2), Tile("hill"), Tile("field", 2, 3)):
+        g.board[mid] = block
+        assert not g.move(a, b)
+    g.board[mid] = Tile("wood")
+    assert b in g.targets(a, 0)
+    g.pact(1)
+    assert not g.move(a, b)
+    assert g.actions == 5
+
+
+def test_liberation_after_save(tmp_path):
+    g = Game(0, 0)
+    g.board[6, 1] = Tile("field", 2, 10)
+    g.attack(FORTS[2], 1, 100)
+    assert not g.alive(2)
+    assert g.board[6, 1] == Tile("field", 1)
+    g.attack(FORTS[3], 0, 100)
+    g.save(tmp_path / "province.sqlite3")
+    g = Game.load(tmp_path / "province.sqlite3")
+    g.board[11, 9] = Tile("field", 0, 99, 99)
+    assert g.move((11, 9), FORTS[1])
+    assert not g.result()
+    assert g.freed == (2,)
+    assert g.board[FORTS[2]] == Tile("fort", 2, 99, 99)
+    assert g.board[6, 1] == Tile("field", 0)
+    assert not g.alive(3)
+    assert g.overlords == {3: 0, 1: 0}
+    assert g.priority(FORTS[1], FORTS[2], 0, 0) > 0
+
+
+def test_multiple_provinces_return():
+    g = Game()
+    for j in (2, 3):
+        g.attack(FORTS[j], 1, 150)
+    g.attack(FORTS[1], 0, 150)
+    assert g.freed == (2, 3)
+    assert g.alive(2) and g.alive(3)
+    assert g.overlords == {1: 0}
