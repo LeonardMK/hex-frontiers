@@ -28,7 +28,7 @@ HINTS = {
     "sea": "Embark from a port",
     "wood": "Forest path",
     "town": "Town · recruits 5 plus supplies",
-    "hill": "Mountain · stop here, +1 defence",
+    "hill": "Mountain · stop here, +1 defence, two steps downhill",
     "fort": "Fort · recruits 10 plus supplies",
     "port": "Port · +5 supplies, embark next turn",
 }
@@ -101,8 +101,15 @@ class App:
             fill=ground(p, t),
             outline="#b6a57c" if t.land != "sea" else "#71969a",
         )
-        if not t.troops or t.land not in ("fort", "town"):
+        if t.troops:
+            self.terrain_symbol(x, y, t)
+        else:
             ART[t.land](self.c, x, y)
+
+    def terrain_symbol(self, x, y, t):
+        symbol = {"hill": "▲", "wood": "♠", "port": "⚓", "sea": "≈"}.get(t.land)
+        if symbol:
+            self.label(x, y - 16, symbol, 14, INK)
 
     def marker(self, p, t, lit):
         x, y = center(p)
@@ -130,8 +137,8 @@ class App:
         stroke = "#ffe46e" if p == self.selected else "#fffbe1"
         if t.troops and t.owner != 0:
             stroke = "#ff976b"
-        self.c.create_polygon(polygon(x, y, 26), outline=INK, width=5, fill="")
-        self.c.create_polygon(polygon(x, y, 26), outline=stroke, width=3, fill="")
+        self.c.create_polygon(polygon(x, y, 26), outline=INK, width=4, fill="")
+        self.c.create_polygon(polygon(x, y, 26), outline=stroke, width=2, fill="")
         if not t.troops and t.land in ("field", "sea"):
             self.c.create_oval(x - 4, y - 4, x + 4, y + 4, fill=stroke, outline=INK)
 
@@ -259,7 +266,7 @@ class App:
         self.label(
             20,
             594,
-            "White · troops     Coral · morale     Mountains · 1 step, +1 defence     Capture all forts",
+            "White · troops    Coral · morale    Mountains · stop on entry, +1 defence    Take all forts",
             13,
             "#c7c5aa",
             "w",
@@ -506,7 +513,8 @@ class App:
                 + HINTS[t.land]
             )
         if t.owner == 0:
-            return f"Merge armies   ·   {min(99, t.troops + a.troops)} troops at destination"
+            troops, rest, morale = t.merge_plan(a, self.game.morale_floor(0))
+            return f"Merge   ·   {troops} troops, {min(troops, morale)} morale   ·   {rest} left at origin"
         power = a.troops + a.morale
         verdict = "Capture" if power > t.defense() else "Defender holds"
         return f"Attack {power}    vs    defence {t.defense()}     ·     {verdict}"

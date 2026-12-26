@@ -25,13 +25,16 @@ class Tile:
     def defense(self):
         return self.troops + self.morale + int(self.land == "hill" and self.troops > 0)
 
-    def merge(self, army):
+    def merge_plan(self, army, floor):
         total = self.troops + army.troops
-        average = (self.morale * self.troops + army.morale * army.troops) // total
-        self.troops = min(99, total)
+        weighted = self.morale * self.troops + army.morale * army.troops
+        average = max(floor, round(weighted / total))
+        return min(99, total), max(0, total - 99), average
+
+    def merge(self, army, floor=0):
+        self.troops, army.troops, average = self.merge_plan(army, floor)
         self.morale = min(self.troops, average)
         self.moved = True
-        army.troops = total - self.troops
         army.morale = min(army.troops, average)
 
     def recruit(self, amount):
@@ -151,9 +154,8 @@ class Game:
     def reach(self, p, t):
         direct = self.adjacent(p) if t.land in ("sea", "port") else self.routes(p)
         legal = {q for q in direct if self.accepts(q, t.owner)}
-        if t.land != "hill":
-            for mid in direct:
-                legal.update(self.second_step(mid, t.land))
+        for mid in direct:
+            legal.update(self.second_step(mid, t.land))
         legal.discard(p)
         return legal
 
@@ -171,7 +173,7 @@ class Game:
 
     def free_endpoint(self, q, via, origin):
         tile = self.board[q]
-        if tile.troops:
+        if tile.troops or (origin == "hill" and tile.land == "hill"):
             return False
         return origin == "sea" or (via == "sea") == (tile.land == "sea")
 
@@ -230,11 +232,14 @@ class Game:
         a, b = self.board[p], self.board[q]
         self.actions -= 1
         if b.owner == i and b.troops:
-            b.merge(a)
+            b.merge(a, self.morale_floor(i))
         else:
             self.arrive(q, i, a)
         self.clear_sea(a)
         return True
+
+    def morale_floor(self, i):
+        return sum(t.troops for t in self.board.values() if t.owner == i) // 50
 
     def clear_sea(self, a):
         if a.land == "sea" and not a.troops:

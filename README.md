@@ -27,15 +27,17 @@ fullscreen and **Escape** to leave it.
 - Each army moves once, up to five orders a turn. The counter shows how many
   orders you can currently use. Starting with one army gives one order.
 - Move the entire army up to two hexes on land. Woods are passable. Mountains
-  end a march, limit departures to one hex and grant one defence point.
+  end a march and grant one defence point. You can march two hexes downhill
+  through open ground or woods, but only one from mountain to mountain.
   Occupied hexes and settlements block passage. Troops never split on the march.
 - A port allows embarkation. Spend at least one turn afloat before landing.
   You can sail two hexes or sail one and land. Landing ends the order.
 - Attack or merge only from adjacent hexes. Strength is white, morale is coral.
   Add the two to get combat power. Defenders win ties. A victorious army retains
   the difference in power, with a minimum of one and a maximum of 99.
-  Merging averages morale by troop count. Excess troops over 99 stay at the
-  source. A full army cannot accept another army.
+  Merging rounds the troop-weighted morale average and applies the faction
+  floor, capped at the resulting troop count. Excess troops over 99 stay at the
+  source and may still move. The merged army is spent. A full army cannot accept another army.
 - Empty rural neighbours are annexed with a peaceful land move. Enter a town,
   port or fort directly to capture it. Taking a rival home fort transfers that
   faction's remaining forces and territory to the conqueror.

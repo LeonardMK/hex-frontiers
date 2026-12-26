@@ -1,5 +1,6 @@
 """Small vector engravings and political borders for the campaign chart."""
 
+from functools import cache
 from math import cos, pi, sin
 
 from src.game import FORTS, TOWNS, neighbors
@@ -8,7 +9,7 @@ INK = "#202c2b"
 PAPER = "#efdeb5"
 GOLD = "#e9c47a"
 COLORS = ("#a13628", "#305e88", "#34654c", "#975c17")
-TINTS = ("#dc9680", "#95b6c8", "#94b287", "#e4b265")
+TINT_PERCENT = 27
 PLACES = dict(
     zip(
         FORTS + TOWNS,
@@ -36,9 +37,25 @@ def polygon(x, y, r):
     return [(x + r * cos(a * pi / 6), y + r * sin(a * pi / 6)) for a in range(1, 12, 2)]
 
 
+@cache
+def tint(base, owner):
+    channels = []
+    for start in (1, 3, 5):
+        original = int(base[start : start + 2], 16)
+        faction = int(COLORS[owner][start : start + 2], 16)
+        value = round(original + (faction - original) * TINT_PERCENT / 100)
+        channels.append(f"{value:02x}")
+    return "#" + "".join(channels)
+
+
 def ground(p, t):
-    if t.owner >= 0 and t.land != "sea":
-        return TINTS[t.owner]
+    base = terrain_color(p, t)
+    if t.owner < 0 or t.land == "sea":
+        return base
+    return tint(base, t.owner)
+
+
+def terrain_color(p, t):
     if t.land == "field":
         x, y = p
         return RURAL[(x * 17 + y * 3 + x * y) % len(RURAL)]

@@ -154,7 +154,9 @@ def test_mountain_and_blockers():
     g.board[mid] = Tile("hill")
     assert g.move(start, mid)
     g.begin(0)
-    assert set(g.targets(mid, 0)) == set(g.routes(mid))
+    assert (4, 1) in g.targets(mid, 0)
+    g.board[4, 1] = Tile("hill")
+    assert (4, 1) not in g.targets(mid, 0)
     g.board[end] = Tile("hill", 1, 21)
     assert g.move(mid, end)
     assert g.board[end].owner == 1
@@ -327,3 +329,52 @@ def test_old_campaign_migration(tmp_path):
     assert restored.move((1, 1), (3, 1))
     restored.save(path)
     assert vars(restored) == vars(Game.load(path))
+
+
+def test_downhill_march():
+    g = Game(0, 0)
+    g.board[2, 1] = Tile("hill", 0, 16, 5)
+    assert g.move((2, 1), (4, 1))
+    assert g.board[3, 1].troops == 0
+    assert g.board[4, 1].troops == 16
+    assert not g.targets((4, 1), 0)
+
+
+@pytest.mark.parametrize("strength,left", [(90, 0), (99, 0), (110, 11)])
+def test_merge_rules(strength, left):
+    g = Game(0, 0)
+    a, b = (2, 1), (3, 1)
+    g.board[a] = Tile("field", 0, strength - 80, 6)
+    g.board[b] = Tile("field", 0, 80, 10)
+    expected = round((80 * 10 + (strength - 80) * 6) / strength)
+    assert g.move(a, b)
+    assert g.board[b].troops == strength - left
+    assert g.board[b].morale == expected
+    assert g.board[b].moved
+    assert g.board[a].troops == left
+    assert g.board[a].morale == min(expected, left)
+    assert g.actions == 4
+    if left:
+        assert not g.move(a, b)
+        assert g.move(a, (2, 2))
+        assert g.board[2, 2].troops == left
+
+
+def test_merge_floor():
+    g = Game(0, 0)
+    g.board[2, 1] = Tile("wood", 0, 20, 0)
+    g.board[3, 1] = Tile("hill", 0, 80, 0)
+    assert g.move((2, 1), (3, 1))
+    assert g.board[3, 1].morale == 2
+    assert g.board[2, 1].morale == 1
+
+
+def test_terrain_remains_distinct():
+    from src.atlas import ground
+
+    for owner in range(4):
+        colors = {
+            ground((5, 5), Tile(land, owner)) for land in ("field", "wood", "hill")
+        }
+        assert len(colors) == 3
+        assert ground((5, 5), Tile("sea", owner)) == ground((5, 5), Tile("sea"))
