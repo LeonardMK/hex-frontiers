@@ -1,49 +1,79 @@
 # Hex Frontiers
 
-An offline, single-player strategy game for Python 3.13 with Tk and SQLite.
+A local, single-player campaign for macOS. Command Albion on a fictional
+nineteenth-century map. Capture all three rival home forts while protecting
+Alden in the northwest. Losing Alden ends the campaign immediately.
 
-## Run
+## Play
 
-With Python 3.13 and Tk installed, run `python3.13 -m src.app` from the project root.
-For development, install uv and run
+Open **Hex Frontiers.app**. The app includes its own Python runtime and all
+photographs. No server, account or network is required. Press **F** to toggle
+fullscreen and **Escape** to leave it.
+
+1. Select the red army in Alden. Click any outlined destination once. You can
+   also click the selected army again or right-click to clear the selection.
+2. Hover over a destination to preview a move, merge or battle. A red pointer
+   marks a ready army. A grey counter with a check mark has already moved.
+3. Choose **End turn** or press **Space**. Use the same control again to skip
+   the remaining rival moves. Watch the red warning around Alden. It indicates
+   potential reach, not a prediction of which attack the AI will choose.
+4. Click the newspaper for a larger photograph. A special edition appears for
+   fallen forts, council decisions and the end of the game. Click or press
+   Space to return. Photos and historical credits are in [the archive](src/assets/CREDITS.md).
+   The correspondence, borders and chronology are fictional.
+
+## Field manual
+
+- Each army moves once, up to five orders a turn. The counter shows how many
+  orders you can currently use. Starting with one army gives one order.
+- Move the entire army up to two hexes on land. Woods are passable. Mountains
+  end a march, limit departures to one hex and grant one defence point.
+  Occupied hexes and settlements block passage. Troops never split on the march.
+- A port allows embarkation. Spend at least one turn afloat before landing.
+  You can sail two hexes or sail one and land. Landing ends the order.
+- Attack or merge only from adjacent hexes. Strength is white, morale is coral.
+  Add the two to get combat power. Defenders win ties. A victorious army retains
+  the difference in power, with a minimum of one and a maximum of 99.
+  Merging averages morale by troop count. Excess troops over 99 stay at the
+  source. A full army cannot accept another army.
+- Empty rural neighbours are annexed with a peaceful land move. Enter a town,
+  port or fort directly to capture it. Taking a rival home fort transfers that
+  faction's remaining forces and territory to the conqueror.
+- At turn end, forts recruit ten soldiers and towns five. Each rural tile adds
+  one soldier and each port five to a pool shared by production sites. Idle
+  armies lose morale subject to the faction floor. Captures raise morale.
+- The **War council** offers one speech to maximise morale and one four-turn
+  non-aggression pact per campaign. Both are free. The pact blocks attacks and
+  annexation of the other party's land. Council decisions are saved.
+- **New campaign** rerolls the map at the current water level. **New map**
+  shows the next water level. Before the first order, **Terrain** lets you
+  cycle neutral land through field, wood, mountain and sea. The last land
+  route to a settlement cannot be flooded. Ports adapt to the coast.
+- **Save** replaces the single SQLite slot. **Load** restores it, replacing
+  unsaved progress. There is no automatic save. The file lives at
+  `~/Library/Application Support/Hex Frontiers/campaign.sqlite3`.
+  Earlier saves retain existing troop placements. Their new morale and move
+  flags start at zero because the old database never stored these values.
+
+## Run from source
+
+Use Python 3.13 with Tk and uv.
 
 ```sh
 uv sync --locked
 uv run pre-commit install
-uv run pre-commit run --all-files
 uv run python -m src.app
+uv run pre-commit run --all-files
 ```
 
-Window tests require a graphical session. The local hooks check Ruff, pytest with
-coverage and a maximum CRAP score of 6 per function. Install them on each clone.
-
-## Play
-
-You lead red Albion against three computer rivals. Click an army with at least
-two troops, then a highlighted neighbour. Each of five orders moves all but
-one troop one hex. You can move the same army again. Friendly forces merge.
-Attacks subtract defenders from attackers. Occupied hills add one defence.
-Ties leave one defender. Woods are decorative and water blocks movement.
-
-End turn runs the rivals. At the start of each side's turn, garrisons below
-12 receive five troops in forts and three in towns. Capture a rival's original
-fort to neutralize its remaining territory. Lose your own and the campaign ends.
-Eliminate all rivals to win.
-
-New map rerolls terrain. Water target cycles the sea probability for random
-tiles and starts a fresh map. Roads through the map are kept open at generation.
-Before the first order, Edit terrain cycles empty tiles through field, wood,
-hill and sea. The editor skips water where it would disconnect a fort or town.
-
-Save overwrites one local slot. Load replaces current progress. There is no
-autosave. On macOS the file is
-`~/Library/Application Support/Hex Frontiers/campaign.sqlite3`.
+Window tests need a graphical desktop. The local hook checks Ruff, pytest,
+coverage and a maximum CRAP score of six per function. Install it on every clone.
 
 ## Build on macOS
 
 ```sh
-uv run pyinstaller --windowed --name "Hex Frontiers" src/app.py
+uv run pyinstaller --windowed --name "Hex Frontiers" --add-data "src/assets:src/assets" src/app.py
 open "dist/Hex Frontiers.app"
 ```
 
-The local build includes Python and runs offline. It is not notarized for distribution.
+The local build is not notarized for distribution.

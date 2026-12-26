@@ -14,11 +14,30 @@ class Tile:
     owner: int = -1
     troops: int = 0
 
-    def recruiting(self):
-        return self.land in ("fort", "town") and self.troops < 12
+    morale: int = 0
+    moved: bool = False
+
+    def can_cross(self, origin):
+        if self.troops or self.land not in ("field", "wood", "sea"):
+            return False
+        return origin != "sea" or self.land == "sea"
 
     def defense(self):
-        return self.troops + int(self.land == "hill" and self.troops > 0)
+        return self.troops + self.morale + int(self.land == "hill" and self.troops > 0)
+
+    def merge(self, army):
+        total = self.troops + army.troops
+        average = (self.morale * self.troops + army.morale * army.troops) // total
+        self.troops = min(99, total)
+        self.morale = min(self.troops, average)
+        self.moved = True
+        army.troops = total - self.troops
+        army.morale = min(army.troops, average)
+
+    def recruit(self, amount):
+        if not self.troops:
+            self.morale = min(amount, 50)
+        self.troops = min(99, self.troops + amount)
 
 
 def neighbors(p):
@@ -34,33 +53,74 @@ def neighbors(p):
     ]
 
 
-def terrain(rng, water):
-    n = rng.random()
-    if n < water:
-        return "sea"
+def terrain(rng):
     return rng.choice(["field", "field", "field", "wood", "hill"])
+
+
+def shore_points(p):
+    # Freie Startgebiete halten die ersten Züge aller vier Reiche gleichwertig.
+    return p not in FORTS + TOWNS and not set(neighbors(p)).intersection(FORTS)
 
 
 class Game:
     def __init__(self, seed=1784, water=0.15):
+        self.news = None
+        self.speech_used = False
+        self.ally = -1
+        self.until = 0
         self.seed, self.water = seed, water
         self.round, self.actions = 1, 5
         rng = Random(seed)
-        self.board = {
-            (x, y): Tile(terrain(rng, water)) for y in range(11) for x in range(15)
-        }
-        # Offene Wege verbinden alle Festungen und Marktstädte.
-        for x, y in self.board:
-            if x in (4, 7, 10) or y in (1, 9):
-                self.board[x, y] = Tile("field")
+        self.board = {(x, y): Tile(terrain(rng)) for y in range(11) for x in range(15)}
+        for x in range(1, 14):
+            self.board[x, 1].land = self.board[x, 9].land = "field"
+        self.seas(rng, round(len(self.board) * water))
         self.settle()
+
+    def seas(self, rng, count):
+        candidates = {p for p in self.board if shore_points(p)}
+        seeds = rng.sample(sorted(candidates), 3)
+        for start in seeds:
+            self.grow(
+                rng, start, candidates, count // 3 + int(count % 3 > seeds.index(start))
+            )
+
+    def grow(self, rng, start, candidates, amount):
+        fringe = {start}
+        while amount and candidates:
+            point = rng.choice(sorted(fringe & candidates or candidates))
+            candidates.remove(point)
+            self.board[point].land = "sea"
+            if self.connected():
+                fringe.update(neighbors(point))
+                amount -= 1
+            else:
+                self.board[point].land = "field"
 
     def settle(self):
         for i, p in enumerate(FORTS):
-            self.board[p] = Tile("fort", i, 14)
-            self.board[p[0], p[1] + (1 if p[1] == 1 else -1)] = Tile("field", i, 6)
+            self.board[p] = Tile("fort", i, 16, 5)
+            for q in self.routes(p):
+                self.board[q].owner = i
         for p in TOWNS:
-            self.board[p] = Tile("town", -1, 3)
+            self.board[p] = Tile("town")
+        self.place_ports()
+
+    def place_ports(self):
+        ports = self.ports()
+        for p, t in self.board.items():
+            if t.land != "sea" or ports.intersection(neighbors(p)):
+                continue
+            coast = self.coast(p)
+            if coast and not ports.intersection(neighbors(coast[0])):
+                self.board[coast[0]].land = "port"
+                ports.add(coast[0])
+
+    def ports(self):
+        return {p for p, t in self.board.items() if t.land == "port"}
+
+    def coast(self, p):
+        return [q for q in self.routes(p) if self.board[q].land == "field"]
 
     def alive(self, i):
         return self.board[FORTS[i]].owner == i
@@ -74,56 +134,201 @@ class Game:
 
     def targets(self, p, i):
         t = self.board.get(p)
-        if not t or t.owner != i or t.troops < 2:
+        if not t or t.owner != i or not t.troops or t.moved:
             return []
-        return self.routes(p)
+        return self.permitted(p, t)
+
+    def permitted(self, p, t):
+        return sorted(
+            q
+            for q in self.reach(p, t)
+            if not self.protected(t.owner, self.board[q].owner)
+        )
+
+    def adjacent(self, p):
+        return [q for q in neighbors(p) if q in self.board]
+
+    def reach(self, p, t):
+        direct = self.adjacent(p) if t.land in ("sea", "port") else self.routes(p)
+        legal = {q for q in direct if self.accepts(q, t.owner)}
+        if t.land != "hill":
+            for mid in direct:
+                legal.update(self.second_step(mid, t.land))
+        legal.discard(p)
+        return legal
+
+    def accepts(self, q, i):
+        t = self.board[q]
+        return t.owner != i or t.troops < 99
+
+    def second_step(self, mid, origin):
+        via = self.board[mid]
+        if not via.can_cross(origin):
+            return []
+        return [
+            q for q in self.adjacent(mid) if self.free_endpoint(q, via.land, origin)
+        ]
+
+    def free_endpoint(self, q, via, origin):
+        tile = self.board[q]
+        if tile.troops:
+            return False
+        return origin == "sea" or (via == "sea") == (tile.land == "sea")
 
     def routes(self, p):
         return [
             q for q in neighbors(p) if q in self.board and self.board[q].land != "sea"
         ]
 
+    def speech(self):
+        if self.speech_used or self.result():
+            return False
+        for t in self.board.values():
+            if t.owner == 0:
+                t.morale = t.troops
+        self.speech_used = True
+        return True
+
+    def pact(self, i):
+        if self.until or i not in (1, 2, 3) or self.result() or not self.alive(i):
+            return False
+        self.ally = i
+        self.until = self.round + 4
+        return True
+
+    def protected(self, i, j):
+        return self.round < self.until and {i, j} == {0, self.ally}
+
+    def threatens_home(self):
+        if self.result():
+            return False
+        return any(self.threat(p, t) for p, t in self.board.items())
+
+    def threat(self, p, t):
+        if t.owner <= 0 or not t.troops or self.protected(0, t.owner):
+            return False
+        return FORTS[0] in self.reach(p, t)
+
+    def update_ports(self):
+        for pos, t in self.board.items():
+            if t.land == "port" and not self.near_water(pos):
+                t.land = "field"
+        self.place_ports()
+
+    def near_water(self, p):
+        return any(self.board[q].land == "sea" for q in self.adjacent(p))
+
+    def available(self):
+        if self.result():
+            return 0
+        count = sum(bool(self.targets(p, 0)) for p in self.board)
+        return min(count, self.actions)
+
     def move(self, p, q, i=0):
         if not self.actions or self.result() or q not in self.targets(p, i):
             return False
         a, b = self.board[p], self.board[q]
-        force = a.troops - 1
-        a.troops = 1
         self.actions -= 1
-        if b.owner == i:
-            b.troops += force
+        if b.owner == i and b.troops:
+            b.merge(a)
         else:
-            self.attack(q, i, force)
+            self.arrive(q, i, a)
+        self.clear_sea(a)
         return True
 
-    def attack(self, q, i, force):
+    def clear_sea(self, a):
+        if a.land == "sea" and not a.troops:
+            a.owner = -1
+
+    def arrive(self, q, i, army):
+        t = self.board[q]
+        force, morale = army.troops, army.morale
+        army.troops = army.morale = 0
+        if t.troops:
+            self.attack(q, i, force + morale, morale)
+            return
+        old = t.owner
+        t.troops, t.morale = force, morale
+        self.occupy(q, i)
+        if t.land != "sea":
+            self.annex(q, i)
+            if old != i:
+                self.reward(t)
+
+    def annex(self, q, i):
+        for pos in self.routes(q):
+            t = self.board[pos]
+            if self.protected(i, t.owner):
+                continue
+            if not t.troops and t.land in ("field", "hill", "wood"):
+                t.owner = i
+
+    def reward(self, t):
+        gain, others = {"port": (10, 5), "town": (20, 10), "fort": (80, 50)}.get(
+            t.land, (1, 0)
+        )
+        for unit in self.board.values():
+            if unit.owner == t.owner:
+                bonus = gain if unit is t else others
+                unit.morale = min(unit.troops, unit.morale + bonus)
+
+    def attack(self, q, i, force, morale=0):
         t = self.board[q]
         defense = t.defense()
         if force <= defense:
-            t.troops = max(1, defense - force)
+            t.troops = min(99, max(1, defense - force))
+            t.morale = min(t.troops, t.morale)
             return
-        old = t.owner
-        t.owner, t.troops = i, force - defense
-        if old >= 0 and q == FORTS[old]:
-            self.eliminate(old)
+        t.troops = min(99, force - defense)
+        t.morale = min(t.troops, morale)
+        self.occupy(q, i)
+        self.reward(t)
 
-    def eliminate(self, old):
-        for tile in self.board.values():
-            if tile.owner == old:
-                tile.owner = -1
+    def occupy(self, q, i):
+        t = self.board[q]
+        old = t.owner
+        t.owner, t.moved = i, True
+        if old >= 0 and q == FORTS[old]:
+            for tile in self.board.values():
+                if tile.owner == old:
+                    tile.owner = i
+                    tile.moved = True
 
     def begin(self, i):
         self.actions = 5
         for t in self.board.values():
-            if t.owner == i and t.recruiting():
-                t.troops += {"fort": 5, "town": 3}.get(t.land, 0)
+            if t.owner == i:
+                t.moved = False
 
-    def distances(self, origins):
+    def finish(self, i):
+        owned = [t for t in self.board.values() if t.owner == i]
+        self.rest(owned)
+        self.supply(owned)
+
+    def supply(self, owned):
+        sites = [t for t in owned if t.land in ("fort", "town")]
+        sites.sort(key=lambda t: t.land != "fort")
+        pool = sum({"port": 5, "sea": 0}.get(t.land, 1) for t in owned) - len(sites)
+        share, extra = divmod(pool, len(sites) or 1)
+        self.distribute(sites, share, extra)
+
+    def distribute(self, sites, share, extra):
+        for n, t in enumerate(sites):
+            t.recruit((10 if t.land == "fort" else 5) + share + int(n < extra))
+
+    def rest(self, owned):
+        floor = sum(t.troops for t in owned) // 50
+        for t in owned:
+            t.morale = min(t.troops, max(floor, t.morale - int(not t.moved)))
+
+    def distances(self, origins, routes=None):
+        if routes is None:
+            routes = self.routes
         # Breitensuche berücksichtigt die tatsächlichen Landwege auf dem Hexraster.
         queue = list(origins)
         steps = dict.fromkeys(queue, 0)
         for point in queue:
-            for dest in self.routes(point):
+            for dest in routes(point):
                 if dest not in steps:
                     steps[dest] = steps[point] + 1
                     queue.append(dest)
@@ -133,8 +338,17 @@ class Game:
         return set(FORTS + TOWNS).issubset(self.distances([FORTS[0]]))
 
     def approach(self, i):
-        goals = [f for j, f in enumerate(FORTS) if j != i and self.alive(j)]
-        return self.distances(goals)
+        goals = [
+            f
+            for j, f in enumerate(FORTS)
+            if j != i and self.alive(j) and not self.protected(i, j)
+        ]
+        return self.distances(goals, self.predecessors)
+
+    def predecessors(self, p):
+        if self.board[p].land != "sea":
+            return self.adjacent(p)
+        return [q for q in self.adjacent(p) if self.board[q].land in ("sea", "port")]
 
     def options(self, i, visited):
         steps = self.approach(i)
@@ -143,18 +357,18 @@ class Game:
                 yield from self.advance(p, i, visited, steps)
 
     def advance(self, p, i, visited, steps):
-        if self.board[p].recruiting():
+        if not self.board[p].troops:
             return
         for q in self.targets(p, i):
-            if q not in visited and steps[q] < steps[p]:
+            if q not in visited and steps.get(q, 999) < steps[p]:
                 score = self.priority(p, q, i, steps[q])
                 if score > 0:
                     yield score, p, q
 
     def priority(self, p, q, i, distance):
         t = self.board[q]
-        force = self.board[p].troops - 1
-        score = 30 + force * 2 - distance
+        force = self.board[p].troops + self.board[p].morale
+        score = 30 + force * 2 - distance * 3
         if t.owner == i:
             return score + min(t.troops, 8)
         if force <= t.defense():
@@ -170,12 +384,24 @@ class Game:
                 break
             _, p, q = choice
             visited.add(p)
+            battle = self.board[q].troops > 0 and self.board[q].owner != i
+            old = self.board[q].owner
             self.move(p, q, i)
+            yield i, p, q, battle, old
+
+        self.finish(i)
 
     def end_turn(self):
+        for _ in self.rivals():
+            pass
+
+    def rivals(self):
+        if self.result():
+            return
+        self.finish(0)
         for i in range(1, 4):
             if self.alive(i) and not self.result():
-                self.computer(i)
+                yield from self.computer(i)
         if not self.result():
             self.round += 1
             self.begin(0)
@@ -185,7 +411,25 @@ class Game:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS campaign(seed, water, turn, actions)"
             )
-            db.execute("CREATE TABLE IF NOT EXISTS tiles(x,y,land,owner,troops)")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS tiles(x,y,land,owner,troops,morale,moved)"
+            )
+            if len(db.execute("PRAGMA table_info(tiles)").fetchall()) == 5:
+                db.execute("ALTER TABLE tiles ADD COLUMN morale DEFAULT 0")
+                db.execute("ALTER TABLE tiles ADD COLUMN moved DEFAULT 0")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS council(speech, ally, expiry, plate, headline, story)"
+            )
+            db.execute("DELETE FROM council")
+            db.execute(
+                "INSERT INTO council VALUES(?,?,?,?,?,?)",
+                (
+                    self.speech_used,
+                    self.ally,
+                    self.until,
+                    *(self.news or (None, None, None)),
+                ),
+            )
             db.execute("DELETE FROM campaign")
             db.execute("DELETE FROM tiles")
             db.execute(
@@ -193,7 +437,7 @@ class Game:
                 (self.seed, self.water, self.round, self.actions),
             )
             db.executemany(
-                "INSERT INTO tiles VALUES(?,?,?,?,?)",
+                "INSERT INTO tiles VALUES(?,?,?,?,?,?,?)",
                 [(*p, *astuple(t)) for p, t in self.board.items()],
             )
 
@@ -206,4 +450,10 @@ class Game:
             game.board = {
                 (x, y): Tile(*data) for x, y, *data in db.execute("SELECT * FROM tiles")
             }
+            if db.execute("PRAGMA table_info(council)").fetchall():
+                game.speech_used, game.ally, game.until, plate, head, story = (
+                    db.execute("SELECT * FROM council").fetchone()
+                )
+                if plate is not None:
+                    game.news = (plate, head, story)
             return game
